@@ -8,8 +8,10 @@ using Content.Client.UserInterface.Controls;
 using Content.Client.UserInterface.Systems.Gameplay;
 using Content.Client.Verbs;
 using Content.Shared.Administration;
+using Content.Shared.Coordinates.Helpers;
 using Content.Shared.Decals;
 using Content.Shared.Input;
+using Content.Shared.Mapping;
 using Content.Shared.Maps;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
@@ -21,6 +23,7 @@ using Robust.Client.UserInterface.CustomControls;
 using Robust.Shared.Enums;
 using Robust.Shared.Input.Binding;
 using Robust.Shared.Map;
+using Robust.Shared.Network;
 using Robust.Shared.Player;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Serialization.Markdown.Sequence;
@@ -35,27 +38,24 @@ using static Robust.Shared.Input.Binding.PointerInputCmdHandler;
 
 namespace Content.Client.Mapping;
 
-public sealed partial class MappingState : GameplayStateBase
+public sealed class MappingState : GameplayStateBase
 {
-    #if !FULL_RELEASE
-    [Dependency] private IClientAdminManager _admin = default!;
-    #endif
-
-    [Dependency] private IEntityManager _entityManager = default!;
-    [Dependency] private IEntityNetworkManager _entityNetwork = default!;
-    [Dependency] private IInputManager _input = default!;
-    [Dependency] private ILogManager _log = default!;
-    [Dependency] private MappingManager _mapping = default!;
-    [Dependency] private IOverlayManager _overlays = default!;
-    [Dependency] private IPlacementManager _placement = default!;
-    [Dependency] private IPrototypeManager _prototypeManager = default!;
-    [Dependency] private IResourceCache _resources = default!;
-    [Dependency] private IGameTiming _timing = default!;
+    [Dependency] private readonly IClientAdminManager _admin = default!;
+    [Dependency] private readonly IEntityManager _entityManager = default!;
+    [Dependency] private readonly IEntityNetworkManager _entityNetwork = default!;
+    [Dependency] private readonly IInputManager _input = default!;
+    [Dependency] private readonly ILogManager _log = default!;
+    [Dependency] private readonly SharedMapSystem _mapSys = default!;
+    [Dependency] private readonly MappingManager _mapping = default!;
+    [Dependency] private readonly IOverlayManager _overlays = default!;
+    [Dependency] private readonly IPlacementManager _placement = default!;
+    [Dependency] private readonly IPrototypeManager _prototypeManager = default!;
+    [Dependency] private readonly IResourceCache _resources = default!;
+    [Dependency] private readonly IGameTiming _timing = default!;
 
     private EntityMenuUIController _entityMenuController = default!;
 
     private DecalPlacementSystem _decal = default!;
-    private MapSystem _maps = default!;
     private SpriteSystem _sprite = default!;
     private TransformSystem _transform = default!;
     private VerbSystem _verbs = default!;
@@ -76,6 +76,14 @@ public sealed partial class MappingState : GameplayStateBase
     private MainViewport Viewport => UserInterfaceManager.ActiveScreen!.GetWidget<MainViewport>()!;
 
     public CursorState State { get; set; }
+
+    // RMC14
+    [Dependency] private readonly INetManager _net = default!;
+
+    public MapCoordinates? FirstGrabCorner;
+    public MapCoordinates? LastGrabCorner;
+    public Vector2? DraggingGrab;
+    // RMC14
 
     public MappingState()
     {
@@ -127,6 +135,10 @@ public sealed partial class MappingState : GameplayStateBase
             .Bind(ContentKeyFunctions.MappingRemoveDecal, new PointerInputCmdHandler(HandleEditorCancelPlace, outsidePrediction: true))
             .Bind(ContentKeyFunctions.MappingCancelEraseDecal, new PointerInputCmdHandler(HandleCancelEraseDecal, outsidePrediction: true))
             .Bind(ContentKeyFunctions.MappingOpenContextMenu, new PointerInputCmdHandler(HandleOpenContextMenu, outsidePrediction: true))
+            // RMC14
+            .Bind(ContentKeyFunctions.MappingEnableGrab, new PointerInputCmdHandler(HandleEnableGrab, outsidePrediction: true))
+            .Bind(ContentKeyFunctions.MappingGrab, new PointerStateInputCmdHandler(HandleGrabStart, HandleGrabStop, outsidePrediction: true))
+            // RMC14
             .Register<MappingState>();
 
         _overlays.AddOverlay(new MappingOverlay(this));
@@ -134,6 +146,12 @@ public sealed partial class MappingState : GameplayStateBase
         _prototypeManager.PrototypesReloaded += OnPrototypesReloaded;
 
         Screen.Prototypes.UpdateVisible(_prototypes);
+
+        // RMC14
+        context.AddFunction(ContentKeyFunctions.MappingEnableGrab);
+        context.AddFunction(ContentKeyFunctions.MappingGrab);
+        Screen.Grab.OnPressed += OnGrabPressed;
+        // RMC14
     }
 
     private void OnPrototypesReloaded(PrototypesReloadedEventArgs obj)
@@ -178,6 +196,10 @@ public sealed partial class MappingState : GameplayStateBase
         _placement.PlacementChanged -= OnPlacementChanged;
         _prototypeManager.PrototypesReloaded -= OnPrototypesReloaded;
 
+        // RMC14
+        Screen.Grab.OnPressed -= OnGrabPressed;
+        // RMC14
+
         UserInterfaceManager.ClearWindows();
         _loadController.UnloadScreen();
         UserInterfaceManager.UnloadScreen();
@@ -207,7 +229,6 @@ public sealed partial class MappingState : GameplayStateBase
         _entityMenuController = UserInterfaceManager.GetUIController<EntityMenuUIController>();
 
         _decal = _entityManager.System<DecalPlacementSystem>();
-        _maps = _entityManager.System<MapSystem>();
         _sprite = _entityManager.System<SpriteSystem>();
         _transform = _entityManager.System<TransformSystem>();
         _verbs = _entityManager.System<VerbSystem>();
@@ -301,12 +322,15 @@ public sealed partial class MappingState : GameplayStateBase
             }
             else
             {
-                var name = node.TryGet("name", out ValueDataNode? nameNode)
-                    ? nameNode.Value
-                    : id;
+                node.TryGet("name", out ValueDataNode? nameNode);
+                var name = nameNode == null ? id : nameNode.Value;
+                name = Loc.GetString(name);
 
                 if (node.TryGet("suffix", out ValueDataNode? suffix))
                     name = $"{name} [{suffix.Value}]";
+
+                if (nameNode != null)
+                    name += $" ({id})";
 
                 mapping = new MappingPrototype(prototype, name);
                 _allPrototypes.Add(mapping);
@@ -364,6 +388,9 @@ public sealed partial class MappingState : GameplayStateBase
 
                 if (!string.IsNullOrWhiteSpace(entity?.EditorSuffix))
                     name = $"{name} [{entity.EditorSuffix}]";
+
+                if (entity?.Name != null)
+                    name += $" ({id})";
 
                 mapping = new MappingPrototype(prototype, name);
                 _allPrototypes.Add(mapping);
@@ -559,7 +586,7 @@ public sealed partial class MappingState : GameplayStateBase
 
                 var placement = new PlacementInformation
                 {
-                    PlacementOption = placementId > 0 ? _placement.AllModeNames[placementId] : entity.PlacementMode,
+                    PlacementOption = placementId > 0 ? EntitySpawnWindow.InitOpts[placementId] : entity.PlacementMode,
                     EntityType = entity.ID,
                     IsTile = false
                 };
@@ -658,7 +685,7 @@ public sealed partial class MappingState : GameplayStateBase
         {
             var placement = new PlacementInformation
             {
-                PlacementOption = _placement.AllModeNames[args.Id],
+                PlacementOption = EntitySpawnWindow.InitOpts[args.Id],
                 EntityType = _placement.CurrentPermission!.EntityType,
                 TileType = _placement.CurrentPermission.TileType,
                 Range = 2,
@@ -749,13 +776,12 @@ public sealed partial class MappingState : GameplayStateBase
     {
 #if FULL_RELEASE
         return false;
-#else
+#endif
         if (!_admin.IsAdmin(true) || !_admin.HasFlag(AdminFlags.Host))
             return false;
 
         SaveMap();
         return true;
-#endif
     }
 
     private bool HandleEnablePick(ICommonSession? session, EntityCoordinates coords, EntityUid uid)
@@ -795,7 +821,7 @@ public sealed partial class MappingState : GameplayStateBase
         {
             var mapPos = _transform.ToMapCoordinates(coords);
 
-            if (_maps.TryFindGridAt(mapPos, out var gridUid, out var grid) &&
+            if (_mapSys.TryFindGridAt(mapPos, out var gridUid, out var grid) &&
                 _entityManager.System<SharedMapSystem>().TryGetTileRef(gridUid, grid, coords, out var tileRef) &&
                 _allPrototypesDict.TryGetValue(_entityManager.System<TurfSystem>().GetContentTileDefinition(tileRef), out button))
             {
@@ -865,7 +891,7 @@ public sealed partial class MappingState : GameplayStateBase
         }
         else
         {
-            button.ChildrenPrototypes.RemoveAllChildren();
+            button.ChildrenPrototypes.DisposeAllChildren();
             button.CollapseButton.Label.Text = "▶";
         }
     }
@@ -934,7 +960,135 @@ public sealed partial class MappingState : GameplayStateBase
     public enum CursorState
     {
         None,
+        Grab, // RMC14
         Pick,
-        Delete
+        Delete,
     }
+
+    // RMC14
+    private void OnGrabPressed(ButtonEventArgs args)
+    {
+        if (args.Button.Pressed)
+            EnableGrab();
+        else
+            DisableGrab();
+    }
+
+    private void EnableGrab()
+    {
+        Screen.UnPressActionsExcept(Screen.Grab);
+        State = CursorState.Grab;
+        FirstGrabCorner = null;
+        LastGrabCorner = null;
+    }
+
+    private void DisableGrab()
+    {
+        Screen.Grab.Pressed = false;
+        State = CursorState.None;
+        DisableEraser();
+    }
+
+    private bool HandleEnableGrab(ICommonSession? session, EntityCoordinates coords, EntityUid uid)
+    {
+        EnableGrab();
+        return true;
+    }
+
+    private bool HandleGrabStart(ICommonSession? session, EntityCoordinates coords, EntityUid uid)
+    {
+        if (State != CursorState.Grab)
+            return false;
+
+        var cursorNullable = GetCursorPosition();
+        if (cursorNullable is { } cursor &&
+            FirstGrabCorner?.MapId == cursor.MapId &&
+            GetGrabBox() is { } box &&
+            box.Contains(cursor.Position))
+        {
+            DraggingGrab = VectorSnapToGrid(cursor.MapId, cursor.Position, Vector2.Zero);
+            return true;
+        }
+
+        FirstGrabCorner = cursorNullable;
+        LastGrabCorner = null;
+        return true;
+    }
+
+    private bool HandleGrabStop(ICommonSession? session, EntityCoordinates coords, EntityUid uid)
+    {
+        if (State != CursorState.Grab)
+            return false;
+
+        var cursorNullable = GetCursorPosition();
+        if (DraggingGrab is { } dragging &&
+            cursorNullable is { } cursor &&
+            GetGrabBox() is { } box &&
+            FirstGrabCorner?.MapId == cursor.MapId)
+        {
+            var offset = VectorSnapToGrid(cursor.MapId, cursor.Position, Vector2.Zero) - dragging;
+            FirstGrabCorner = FirstGrabCorner?.Offset(offset);
+            LastGrabCorner = LastGrabCorner?.Offset(offset);
+
+            var msg = new MappingDragGrabMessage
+            {
+                Box = box,
+                Map = cursor.MapId,
+                Offset = offset,
+                SpaceSourceTiles = Screen.SpaceSourceTilesButton.Pressed,
+            };
+            _net.ClientSendMessage(msg);
+
+            DraggingGrab = null;
+            return true;
+        }
+
+        LastGrabCorner = cursorNullable;
+        return true;
+    }
+
+    public MapCoordinates? GetCursorPosition()
+    {
+        if (UserInterfaceManager.CurrentlyHovered is not IViewportControl viewport ||
+            _input.MouseScreenPosition is not { IsValid: true } position)
+        {
+            return null;
+        }
+
+        return viewport.PixelToMap(position.Position);
+    }
+
+    public Vector2 VectorSnapToGrid(MapId map, Vector2 coords, Vector2 offset)
+    {
+        return _transform.ToMapCoordinates(_transform
+                .ToCoordinates(new MapCoordinates(coords, map))
+                .SnapToGrid()
+                .Offset(offset))
+            .Position;
+    }
+
+    public Box2? GetGrabBox()
+    {
+        if (FirstGrabCorner is not { } first)
+            return null;
+
+        var lastNullable = LastGrabCorner;
+        lastNullable ??= GetCursorPosition();
+        if (lastNullable is not { } last)
+            return null;
+
+        if (first.MapId != last.MapId)
+            return null;
+
+        var box = Box2.FromTwoPoints(first.Position, last.Position);
+        var bottomLeft = VectorSnapToGrid(first.MapId, box.BottomLeft, -Vector2Helpers.Half);
+        var topRight = VectorSnapToGrid(first.MapId, box.TopRight, Vector2Helpers.Half);
+        return new Box2(bottomLeft, topRight);
+    }
+
+    public void SetGrabSizeLabel(string text)
+    {
+        Screen.GrabSizeLabel.Text = text;
+    }
+    // RMC14
 }
