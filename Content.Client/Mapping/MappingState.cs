@@ -4,8 +4,10 @@ using Content.Client.Administration.Managers;
 using Content.Client.ContextMenu.UI;
 using Content.Client.Decals;
 using Content.Client.Gameplay;
+using Content.Client.Sandbox;
 using Content.Client.UserInterface.Controls;
 using Content.Client.UserInterface.Systems.Gameplay;
+using Content.Client.UserInterface.Systems.Sandbox;
 using Content.Client.Verbs;
 using Content.Shared.Administration;
 using Content.Shared.Decals;
@@ -19,6 +21,7 @@ using Robust.Client.ResourceManagement;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.CustomControls;
 using Robust.Shared.Enums;
+using Robust.Shared.Input;
 using Robust.Shared.Input.Binding;
 using Robust.Shared.Map;
 using Robust.Shared.Player;
@@ -51,8 +54,10 @@ public sealed partial class MappingState : GameplayStateBase
     [Dependency] private IPrototypeManager _prototypeManager = default!;
     [Dependency] private IResourceCache _resources = default!;
     [Dependency] private IGameTiming _timing = default!;
+    [UISystemDependency] private readonly SandboxSystem _sandbox = default!;
 
     private EntityMenuUIController _entityMenuController = default!;
+    private SandboxUIController _sandboxUIController = default!;
 
     private DecalPlacementSystem _decal = default!;
     private MapSystem _maps = default!;
@@ -102,10 +107,13 @@ public sealed partial class MappingState : GameplayStateBase
         context.AddFunction(ContentKeyFunctions.MappingRemoveDecal);
         context.AddFunction(ContentKeyFunctions.MappingCancelEraseDecal);
         context.AddFunction(ContentKeyFunctions.MappingOpenContextMenu);
+        context.AddFunction(ContentKeyFunctions.OpenSandboxWindow);
+        context.AddFunction(ContentKeyFunctions.OpenAdminMenu);
+        context.AddFunction(EngineKeyFunctions.EscapeMenu);
 
         Screen.DecalSystem = _decal;
         Screen.Prototypes.SearchBar.OnTextChanged += OnSearch;
-        Screen.Prototypes.CollapseAllButton.OnPressed += OnCollapseAll;
+        Screen.Prototypes.CollapseAll.OnPressed += OnCollapseAll;
         Screen.Prototypes.ClearSearchButton.OnPressed += OnClearSearch;
         Screen.Prototypes.GetPrototypeData += OnGetData;
         Screen.Prototypes.SelectionChanged += OnSelected;
@@ -117,6 +125,12 @@ public sealed partial class MappingState : GameplayStateBase
         Screen.EraseEntityButton.OnToggled += OnEraseEntityPressed;
         Screen.EraseDecalButton.OnToggled += OnEraseDecalPressed;
         _placement.PlacementChanged += OnPlacementChanged;
+
+        Screen.ToggleFOV.OnToggled += _ => _sandbox.ToggleFov();
+        Screen.ToggleShadows.OnToggled += _ => _sandbox.ToggleShadows();
+        Screen.ToggleShowMarkers.OnToggled += _ => _sandbox.ShowMarkers();
+        Screen.ToggleSubfloor.OnToggled += _ => _sandbox.ToggleSubFloor();
+        Screen.ToggleLight.OnPressed += _ => _sandbox.ToggleLight();
 
         CommandBinds.Builder
             .Bind(ContentKeyFunctions.MappingUnselect, new PointerInputCmdHandler(HandleMappingUnselect, outsidePrediction: true))
@@ -164,7 +178,7 @@ public sealed partial class MappingState : GameplayStateBase
         CommandBinds.Unregister<MappingState>();
 
         Screen.Prototypes.SearchBar.OnTextChanged -= OnSearch;
-        Screen.Prototypes.CollapseAllButton.OnPressed -= OnCollapseAll;
+        Screen.Prototypes.CollapseAll.OnPressed -= OnCollapseAll;
         Screen.Prototypes.ClearSearchButton.OnPressed -= OnClearSearch;
         Screen.Prototypes.GetPrototypeData -= OnGetData;
         Screen.Prototypes.SelectionChanged -= OnSelected;
@@ -205,6 +219,7 @@ public sealed partial class MappingState : GameplayStateBase
         _setup = true;
 
         _entityMenuController = UserInterfaceManager.GetUIController<EntityMenuUIController>();
+        _sandboxUIController = UserInterfaceManager.GetUIController<SandboxUIController>();
 
         _decal = _entityManager.System<DecalPlacementSystem>();
         _maps = _entityManager.System<MapSystem>();
@@ -687,6 +702,22 @@ public sealed partial class MappingState : GameplayStateBase
         Screen.EraseEntityButton.Pressed = false;
         _updatePlacement = true;
         _updateEraseDecal = args.Pressed;
+    }
+
+    private void OnToggledFOV(ButtonToggledEventArgs args)
+    {
+    }
+
+    private void OnToggledShadows(ButtonToggledEventArgs args)
+    {
+    }
+
+    private void OnToggledLights(ButtonToggledEventArgs args)
+    {
+    }
+
+    private void OnToggledSubfloor(ButtonToggledEventArgs args)
+    {
     }
 
     private void EnableEraser()

@@ -100,6 +100,11 @@ public sealed partial class MappingScreen : InGameScreen
         Pick.Texture.TexturePath = "/Textures/Interface/eyedropper.svg.png";
         Delete.Texture.TexturePath = "/Textures/Interface/eraser.svg.png";
         Flip.Texture.TexturePath = "/Textures/Interface/VerbIcons/rotate_cw.svg.192dpi.png";
+        ToggleFOV.Texture.TexturePath = "/Textures/Interface/VerbIcons/vv.svg.192dpi.png";
+        ToggleLight.Texture.TexturePath = "/Textures/Interface/VerbIcons/light.svg.192dpi.png";
+        ToggleShadows.Texture.TexturePath = "/Textures/Interface/VerbIcons/vault.svg.192dpi.png";
+        ToggleShowMarkers.Texture.TexturePath = "/Textures/Interface/character.svg.192dpi.png";
+        ToggleSubfloor.Texture.TexturePath = "/Textures/Interface/eject.png";
         Flip.OnPressed += args => FlipSides();
     }
 
@@ -210,6 +215,9 @@ public sealed partial class MappingScreen : InGameScreen
         Grab.Pressed = Grab == except;
         Move.Pressed = Move == except;
         Pick.Pressed = Pick == except;
-        Delete.Pressed = Delete == except;
+        ToggleFOV.Pressed = ToggleFOV == except;
+        ToggleShadows.Pressed = ToggleShadows == except;
+        ToggleShowMarkers.Pressed = ToggleShowMarkers == except;
+        ToggleSubfloor.Pressed = ToggleSubfloor == except;
     }
 }

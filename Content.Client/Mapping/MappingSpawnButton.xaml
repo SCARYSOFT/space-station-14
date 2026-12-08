@@ -5,17 +5,17 @@
         <Control>
             <Button Name="Button" Access="Public" ToggleMode="True" StyleClasses="ButtonSquare" />
             <BoxContainer Orientation="Horizontal">
-                <LayeredTextureRect Name="Texture" Access="Public" MinSize="48 48"
+                <LayeredTextureRect Name="Texture" Access="Public" MinSize="32 32"
                                     HorizontalAlignment="Center" VerticalAlignment="Center"
                                     Stretch="KeepAspectCentered" CanShrink="True" />
-                <Control SetSize="48 48" Access="Public" Name="CollapseButtonWrapper">
+                <Control SetSize="32 32" Access="Public" Name="CollapseButtonWrapper">
                     <Button Name="CollapseButton" Access="Public" Text="▶"
-                            ToggleMode="True" StyleClasses="ButtonSquare" SetSize="48 48" />
+                            ToggleMode="True" StyleClasses="ButtonSquare" SetSize="32 32" />
                 </Control>
                 <Label Name="Label" Access="Public"
                        VAlign="Center"
                        VerticalExpand="True"
-                       MinHeight="48"
+                       MinHeight="32"
                        Margin="5 0"
                        HorizontalExpand="True" ClipText="True" />
             </BoxContainer>

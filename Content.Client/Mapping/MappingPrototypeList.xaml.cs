@@ -31,6 +31,8 @@ public sealed partial class MappingPrototypeList : Control
 
         ScrollContainer.OnScrolled += UpdateSearch;
         OnResized += UpdateSearch;
+
+        AdjustEntrySize.Texture.TexturePath = "/Textures/Interface/VerbIcons/settings.svg.192dpi.png";
     }
 
     public void UpdateVisible(List<MappingPrototype> prototypes)
