@@ -271,19 +271,16 @@ public sealed partial class ServerFlammableSystem : FlammableSystem
     }
 
     [SubscribeLocalEvent]
-    private void OnDamageChanged(Entity<IgniteOnHeatDamageComponent> ent, ref DamageChangedEvent args)
+    private void OnDamageDealt(Entity<IgniteOnHeatDamageComponent> ent, ref DamageDealtEvent args)
     {
         var component = ent.Comp;
+
         // Make sure the entity is flammable
         if (!TryComp<FlammableComponent>(ent, out var flammable))
             return;
 
-        // Make sure the damage delta isn't null
-        if (args.DamageDelta == null)
-            return;
-
         // Check if its' taken any heat damage, and give the value
-        if (args.DamageDelta.DamageDict.TryGetValue("Heat", out FixedPoint2 value))
+        if (args.Damage.DamageDict.TryGetValue("Heat", out var value))
         {
             // Make sure the value is greater than the threshold
             if (value <= component.Threshold)
@@ -371,10 +368,7 @@ public sealed partial class ServerFlammableSystem : FlammableSystem
 
             if (flammable.FireStacks > 0)
             {
-                var air = _atmosphereSystem.GetContainingMixture(uid);
-
-                // If we're in an oxygenless environment, put the fire out.
-                if (air == null || air.GetMoles(Gas.Oxygen) < 1f)
+                if (!HasOxygen((uid, flammable)))
                 {
                     TryExtinguish((uid, flammable));
                     continue;
@@ -401,5 +395,11 @@ public sealed partial class ServerFlammableSystem : FlammableSystem
                 TryExtinguish((uid, flammable));
             }
         }
+    }
+
+    protected override bool HasOxygen(Entity<FlammableComponent?> ent)
+    {
+        var air = _atmosphereSystem.GetContainingMixture(ent.Owner);
+        return air is not null && air.GetMoles(Gas.Oxygen) >= 1f;
     }
 }
